@@ -17,7 +17,7 @@ import json
 import os
 
 from dotenv import load_dotenv
-from langchain_anthropic import ChatAnthropic
+from langchain_google_vertexai import ChatVertexAI
 from langchain_core.tools import tool
 # traceAI-langchain requires langchain<0.4, so the agent uses langgraph's
 # create_react_agent; switch to langchain.agents.create_agent when Future AGI
@@ -38,10 +38,20 @@ if os.getenv("FI_API_KEY") and os.getenv("FI_SECRET_KEY"):
     from fi_instrumentation.fi_types import ProjectType
     from traceai_langchain import LangChainInstrumentor
 
-    trace_provider = register(project_type=ProjectType.OBSERVE, project_name="pokedex-rag")
+    # Project-level metadata: one label per run (stage/iteration), attached to every
+    # span this process exports — set FI_STAGE_TAG before importing the agent.
+    trace_provider = register(project_type=ProjectType.OBSERVE,
+                              project_name=os.getenv("FI_PROJECT_NAME", "pokedex-rag"),
+                              metadata={"stage": os.getenv("FI_STAGE_TAG", "adhoc")})
     LangChainInstrumentor().instrument(tracer_provider=trace_provider)
-elif os.getenv("FI_API_KEY") or os.getenv("FI_SECRET_KEY"):
-    print("Future AGI tracing OFF: set both FI_API_KEY and FI_SECRET_KEY in .env")
+    from fi_instrumentation import FITracer
+    from fi_instrumentation.fi_types import FiSpanKindValues
+
+    tracer = FITracer(trace_provider.get_tracer(__name__))
+else:
+    tracer = None
+    if os.getenv("FI_API_KEY") or os.getenv("FI_SECRET_KEY"):
+        print("Future AGI tracing OFF: set both FI_API_KEY and FI_SECRET_KEY in .env")
 
 client = QdrantClient(url=os.environ["QDRANT_URL"], api_key=os.environ["QDRANT_API_KEY"],
                       timeout=60)
@@ -95,14 +105,23 @@ EXACT = models.SearchParams(exact=True)
 
 # The retrieval panel reads the chunks retrieved during a run. Single-user demo.
 _last_retrieval: list[dict] = []
+# The exact strings handed to the model, one per tool call — multi-hop questions
+# retrieve more than once, and the trace attribute must cover every hop.
+_model_context: list[str] = []
 
 
 def reset_retrieval() -> None:
     _last_retrieval.clear()
+    _model_context.clear()
 
 
 def get_retrieval() -> list[dict]:
     return list(_last_retrieval)
+
+
+def get_model_context() -> str:
+    """Everything the model read this question, across all retrieval hops."""
+    return "\n".join(_model_context) or "No documents found."
 
 
 def retrieve(query: str, *, mode: str | None = None, current_only: bool | None = None,
@@ -189,22 +208,41 @@ def search_pokedex(query: str) -> str:
     # Fetch PANEL_K so the panel can show what sits just below the cutoff; the model
     # only ever reads the top TOP_K.
     chunks = retrieve(query, limit=config.PANEL_K)
-    return _format_for_model(chunks[: config.TOP_K])
+    formatted = _format_for_model(chunks[: config.TOP_K])
+    _model_context.append(formatted)
+    return formatted
 
 
-llm = ChatAnthropic(model=config.GENERATOR_MODEL, temperature=0)
+llm = ChatVertexAI(model=config.GENERATOR_MODEL, temperature=0)
 agent = create_react_agent(llm, [search_pokedex], prompt=GROUNDING_PROMPT)
 
 
-def ask(question: str, history: list[dict] | None = None) -> tuple[str, list[dict]]:
+def ask(question: str, history: list[dict] | None = None,
+        expected_answer: str | None = None) -> tuple[str, list[dict]]:
     """Run the agent on a question, with prior chat turns so follow-ups resolve
     ("is it weak to Bug?"). `history` is [{"role": "user"|"assistant", "content": ...}].
-    Returns (answer, retrieved chunks for the panel)."""
+    `expected_answer` (golden runs only) is attached to the root span so platform evals
+    can judge the answer against ground truth. Returns (answer, retrieved chunks)."""
     reset_retrieval()
     messages = list(history or [])[-8:] + [{"role": "user", "content": question}]
-    result = agent.invoke({"messages": messages})
-    answer = result["messages"][-1].content
-    return answer, get_retrieval()
+    if tracer is None:
+        result = agent.invoke({"messages": messages})
+        return result["messages"][-1].content, get_retrieval()
+    # Root span per question: clean input/output on the trace's parent node, with the
+    # auto-instrumented LangGraph tree (LLM + retriever spans) nested underneath.
+    with tracer.start_as_current_span("Pokedex Agent",
+                                      fi_span_kind=FiSpanKindValues.AGENT) as span:
+        span.set_input(question)
+        result = agent.invoke({"messages": messages})
+        answer = result["messages"][-1].content
+        span.set_output(answer)
+        # The exact context the model read across ALL retrieval hops, as one string —
+        # evals map to this directly; a multi-hop answer may cite any hop's chunks.
+        chunks = get_retrieval()
+        span.set_attribute("retrieved_context", get_model_context())
+        if expected_answer is not None:
+            span.set_attribute("expected_answer", expected_answer)
+    return answer, chunks
 
 
 if __name__ == "__main__":

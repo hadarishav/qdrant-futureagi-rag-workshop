@@ -18,8 +18,15 @@ dependencies = [
     "ai-evaluation",
     "fi-instrumentation-otel",
     "traceAI-langchain",
-    "langchain-google-vertexai>=2.0,<3",
+    # Default generator provider. Swap providers with GENERATOR_MODEL (see helpers/config.py)
+    # and install that provider's extra below.
+    "langchain-anthropic>=0.3,<0.4",
 ]
+
+[project.optional-dependencies]
+# `uv sync --extra vertex` for GENERATOR_MODEL=google_vertexai:gemini-2.5-flash. Kept out
+# of the default install because it pulls the whole google-cloud-aiplatform tree.
+vertex = ["langchain-google-vertexai>=2.0,<3"]
 
 [tool.uv]
 # Pin an interpreter with mature wheels for onnxruntime/fastembed.

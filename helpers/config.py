@@ -4,6 +4,7 @@ Change defaults HERE, never ad hoc in ingest / agent / notebook, so all three su
 agree on vector names and models. The workshop's whole story depends on it.
 """
 
+import os
 from pathlib import Path
 
 # Qdrant collection the whole workshop runs against.
@@ -42,6 +43,10 @@ TOP_K = 5
 # sitting below the cutoff (cold open: 8 stale steel-gen5 copies, current gen6 at rank 9).
 PANEL_K = 10
 
-# Generator (strict grounding prompt lives in agent.py). Small/fast is deliberate: the
-# demo depends on the model NOT answering Pokemon questions from parametric memory.
-GENERATOR_MODEL = "gemini-2.5-flash"
+# Generator (strict grounding prompt lives in agent.py), as a "provider:model" string for
+# langchain's init_chat_model — set GENERATOR_MODEL in .env to run on the API key you have
+# ("google_vertexai:gemini-2.5-flash", "openai:gpt-5.5", ...). Small/fast is deliberate:
+# the demo depends on the model NOT answering Pokemon questions from parametric memory.
+# Whichever model produces a scored run also owns its numbers — judged answer quality is
+# not portable across generators, so re-run the golden set after changing this.
+GENERATOR_MODEL = os.getenv("GENERATOR_MODEL", "anthropic:claude-haiku-4-5")

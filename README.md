@@ -26,6 +26,18 @@ FI_SECRET_KEY
 
 Create a free cluster at [Qdrant Cloud](https://cloud.qdrant.io) (v1.18+) and add its URL and API key to `.env`.
 
+### Generator
+
+`GENERATOR_MODEL` is a `provider:model` string for LangChain's `init_chat_model`, so the agent runs on whichever API key you have. Anthropic is the default and needs nothing beyond `uv sync`. For Vertex:
+
+```bash
+uv sync --extra vertex
+gcloud auth application-default login
+# .env: GENERATOR_MODEL=google_vertexai:gemini-2.5-flash
+```
+
+Any small, strictly-grounded model works. Judged answer scores belong to the model that produced them, so re-run `run_golden.py` after switching providers rather than comparing across two.
+
 ## Build Or Restore
 
 On a fresh cluster:

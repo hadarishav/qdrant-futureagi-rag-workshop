@@ -8,3 +8,4 @@ data/.retrieval_state.json
 .DS_Store
 *.snapshot
 data/golden_run-*.jsonl
+data/scores-*.json

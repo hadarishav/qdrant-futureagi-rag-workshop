@@ -17,11 +17,14 @@ import json
 import os
 
 from dotenv import load_dotenv
-from langchain_google_vertexai import ChatVertexAI
+# One generator, any provider: GENERATOR_MODEL is a "provider:model" string, so whoever
+# runs the workshop uses the API key they have. See helpers/config.py.
+from langchain.chat_models import init_chat_model
 from langchain_core.tools import tool
 # traceAI-langchain requires langchain<0.4, so the agent uses langgraph's
 # create_react_agent; switch to langchain.agents.create_agent when Future AGI
 # supports langchain 1.x.
+from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 from qdrant_client import QdrantClient, models
 
@@ -213,8 +216,24 @@ def search_pokedex(query: str) -> str:
     return formatted
 
 
-llm = ChatVertexAI(model=config.GENERATOR_MODEL, temperature=0)
+llm = init_chat_model(config.GENERATOR_MODEL, temperature=0)
 agent = create_react_agent(llm, [search_pokedex], prompt=GROUNDING_PROMPT)
+
+# On a question the corpus cannot answer, the agent keeps rewording the query and searching
+# again. LangGraph's default ceiling of 25 steps then raises GraphRecursionError, which would
+# crash the notebook or the app mid-question. Cap it lower and answer honestly instead: a
+# search that keeps coming back empty IS the "I don't know", and the trace shows the attempts.
+RECURSION_LIMIT = 12
+NO_ANSWER = "I don't know — I could not find that in the Pokedex."
+
+
+def _invoke(messages: list[dict]) -> str:
+    try:
+        result = agent.invoke({"messages": messages},
+                              config={"recursion_limit": RECURSION_LIMIT})
+    except GraphRecursionError:
+        return NO_ANSWER
+    return result["messages"][-1].content
 
 
 def ask(question: str, history: list[dict] | None = None,
@@ -226,15 +245,13 @@ def ask(question: str, history: list[dict] | None = None,
     reset_retrieval()
     messages = list(history or [])[-8:] + [{"role": "user", "content": question}]
     if tracer is None:
-        result = agent.invoke({"messages": messages})
-        return result["messages"][-1].content, get_retrieval()
+        return _invoke(messages), get_retrieval()
     # Root span per question: clean input/output on the trace's parent node, with the
     # auto-instrumented LangGraph tree (LLM + retriever spans) nested underneath.
     with tracer.start_as_current_span("Pokedex Agent",
                                       fi_span_kind=FiSpanKindValues.AGENT) as span:
         span.set_input(question)
-        result = agent.invoke({"messages": messages})
-        answer = result["messages"][-1].content
+        answer = _invoke(messages)
         span.set_output(answer)
         # The exact context the model read across ALL retrieval hops, as one string —
         # evals map to this directly; a multi-hop answer may cite any hop's chunks.

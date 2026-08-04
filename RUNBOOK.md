@@ -33,17 +33,21 @@ Verified 2026-07-21 on the full-dex corpus. If a live number is wildly off, use 
 | Fix #2 | n=14; MiniLM recall@5 0.64 → bge 1.00 |
 | Fix #3 | n=18; recall 0.78 → 0.89; NDCG@5 0.61 → 0.77; MRR 0.55 → 0.73 |
 | Fix #3 attribution | pool at rank 20 holds the gold doc for 0.94 of queries; fusion-only top-5 drops to 0.72 (below pure dense 0.78); the ColBERT rerank delivers the win |
+| Fix #3 wobble | hybrid recall can print 0.89 or 0.94 (one gold doc flips rank 5↔7 on RRF ties); both are a clear win — don't restart the cell chasing the exact number |
 | Cold open | stale Gen 5 chart wins until the `is_current` filter; Gen 6 wins after. Baseline panel on the steel search: 8 stale copies, current gen6 at rank 9 below the cutoff |
+| Steel answer by stage | baseline: "Yes" (wrong) → dedup: hedges ("depends on the generation" — both charts now in top-5) → bge: "Yes" (wrong) → hybrid: hedges → filter: "No" (right). The judge fails the hedges by design; only the filter row goes green |
+| Searches per question | 2.00 → 1.59 → 1.19 → 1.14 → 1.16 across the five stages (16 → 9 → 4 → 3 → 3 questions need 2+ searches). The baseline agent papers over bad retrieval by re-searching; traces show the hidden cost |
+| Answer correctness by stage | 0.68 → 0.81 → 0.95 → 0.92 → 0.95 (fails 12 → 7 → 2 → 2 → 2). The 0.92/0.95 come from the judge-only pass (`data/judge-iter4/5.jsonl`, n=37 each); the canonical re-run fills the pending iter4/iter5 trace columns and re-confirms them |
 
 App demo queries, with what actually changes on screen (verified 2026-07-21):
 
 - Fix #1: `Tell me the Pokedex entry for Gengar` — before: top-5 is five copies of one doc; after: five distinct documents. Answer visibly richer.
-- Fix #2: `the electric mouse Pokemon that stores electricity in the pouches on its cheeks` — ANSWER FLIPS: before, MiniLM's top-5 is all lookalikes and the agent names the wrong one (Pichu); after, it says Pikachu. Re-verify the exact wrong name at the dry run.
+- Fix #2: `the electric mouse Pokemon that stores electricity in the pouches on its cheeks` — ANSWER FLIPS: before, MiniLM's top-5 is all lookalikes and the agent names the wrong one (Pichu; re-verified with Haiku 2026-08-03); after, it says Pikachu.
 - Fix #3: `A Pokemon that lives in dark caves and uses sound waves to navigate and hunt.` — no answer flip (several bats genuinely match); the tell is the panel filling with echolocation bats and the scored A/B.
 - Cold-open close: `Does the Steel type resist Ghost and Dark attacks?` — answer flip: wrong "yes" → correct "no".
 - Multi-hop: `What does Drowzee eat, and is that Pokemon weak to Bug-type attacks?`
 
-Worth saying out loud at fix #2: the grounding prompt forbids the agent from guessing a name and searching to confirm it. An unconstrained agent masks retrieval rot that way — the answer stays right while retrieval decays, and only traces and evals show the cost.
+Worth saying out loud at fix #2: the grounding prompt forbids the agent from guessing a name and searching to confirm it. Even so, the agent masks retrieval rot by *re-searching with new wordings* — at baseline it averages 2.0 searches per question and still gets many answers right. The answer stays right while retrieval decays; only traces show the cost. By the end the agent runs 42% fewer retrieval loops. Say "fewer retrieval loops", not milliseconds or dollars — we measured search counts, not wall-clock latency or tokens per stage.
 
 ## Pre-Show Checklist
 
@@ -53,7 +57,7 @@ Worth saying out loud at fix #2: the grounding prompt forbids the agent from gue
 4. Confirm collections: `pokemon_webinar` = 22,946 points, `pokemon_viz` = 240 points.
 5. Start the app, let models warm, ask one throwaway question, confirm the badge reads `minilm`, then restart for clean history.
 6. Restart notebook kernel and run only the setup cell. Keep the executed backup notebook open.
-7. FI: logged into project `pokedex-rag`; Experiments view ready. QUI: `pokemon_viz` Visualize tab ready with `{"limit": 1000}`.
+7. FI: logged in; the five stage projects (`pokedex-webinar`, `…-fix1-dedup`, `…-fix2-bge`, `…-fix3-hybrid`, `…-fix4-filter`) bookmarked; Experiments view ready. Ad-hoc app/notebook traffic lands in `pokedex-rag`. QUI: `pokemon_viz` Visualize tab ready with `{"limit": 1000}`.
 8. Screen: App + notebook on shared display; FI ready to swap in; bookmarks hidden; 125% zoom; notifications off.
 
 ## Fallbacks
@@ -67,8 +71,9 @@ Worth saying out loud at fix #2: the grounding prompt forbids the agent from gue
 ## Rehearsal Gates
 
 - Run `verify_arc.py` before the dry run. It is destructive; restore afterward.
-- Retrieval now uses exact search (deterministic numbers). The decay curve and the baseline rows above predate that change: re-run `scaling_curve.py` once and refresh any expected number `verify_arc.py` moves.
 - Save the successful executed notebook as the backup.
 - Bookmark a rehearsal trace where the Drowzee question produces two-plus retriever spans.
 - Check `pokemon_viz` in Qdrant Cloud: duplicate clusters should be visible before dedup and thinner after.
 - Confirm Future AGI dashboard reads with Rishav. SDK measurements so far: `groundedness` can stay green through retrieval failures, `context_relevance` dips but does not collapse, and `chunk_utilization` measures answer use of context rather than duplication.
+- Recapture the notebook's seven referenced screenshots on the current FI account (the committed ones show the old account's runs, and two beats changed): `iter1-baseline-traces` = baseline traces with multi-hop searches and the wrong Steel answer (no refusals — Haiku answers everything); `iter2-steel-trace-wrong` = the post-dedup Steel HEDGE trace, grounded in both charts; `iter2-steel-row-all-green` = that trace's eval row, trace metrics passing (attribution may trip on the citation) with the judge red; `iter2-cheekpouch-lookalikes` = the Pichu answer with no Pikachu doc in context; `iter3-cheekpouch-pikachu-first`; `iter4-steel-judge-red` / `iter5-steel-judge-green` = the answer-correctness judge rows. `iter4-multihop-trace-tree` = the Drowzee multi-hop trace. `iter3-spikyball-tool-span`, `iter4-cheekpouch-stitched-answer`, and `iter4-cheekpouch-hallucination-flag` are no longer referenced — delete them.
+- Capture a before/after pair of the `pokemon_viz` point cloud into `images/` as the fallback for the Visualize beat — it is one of two purely visual moments and currently has no backup.

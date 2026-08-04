@@ -117,9 +117,11 @@ def _full_card(chunk: dict, cards: dict) -> str:
     full_text = doc["text"] if doc else chunk["text"]
     sprite = chunk["sprite_url"] or ""
     img = f'<img class="sprite-lg" src="{html.escape(sprite)}"/>' if sprite else '<div class="sprite-lg"></div>'
-    lines = [f'<div class="full-line"><span class="full-label">Gen {chunk["generation"]} document</span>'
+    # Everything in the unfolded card beyond the retrieved fragment is reference data
+    # from the local corpus cache — labeled so it never reads as model context.
+    lines = [f'<div class="full-line"><span class="full-label">Full source document (agent saw the fragment above)</span>'
              f'{html.escape(full_text)}</div>']
-    for label, key in (("Types", "types"), ("Stats", "stats")):
+    for label, key in (("Types (reference)", "types"), ("Stats (reference)", "stats")):
         extra = cards["by_name"].get(chunk["name"], {}).get(key)
         if extra:
             lines.append(f'<div class="full-line"><span class="full-label">{label}</span>{html.escape(extra)}</div>')
@@ -141,12 +143,14 @@ def retrieval_panel_html(chunks: list[dict], cards: dict | None = None) -> str:
     """
     if not chunks:
         return '<div class="dex-screen"><div class="chunk-text">No documents retrieved yet — ask a question.</div></div>'
-    seen: set[str] = set()
+    # Duplicate = same fragment already shown, keyed on (doc_id, text) — the same key the
+    # notebook's dup_rate and verify_arc.py use, so the panel and the printed rate agree.
+    seen: set[tuple[str, str]] = set()
     out: list[str] = []
     for c in chunks:
         if c["rank"] == config.TOP_K + 1:  # ranks restart at 1 for each agent search
             out.append(f'<div class="cutoff">▲ top {config.TOP_K} — all the agent reads</div>')
-        is_dup = c["doc_id"] in seen
-        seen.add(c["doc_id"])
+        is_dup = (c["doc_id"], c["text"]) in seen
+        seen.add((c["doc_id"], c["text"]))
         out.append(_card(c, is_dup, cards))
     return '<div class="dex-screen">' + "".join(out) + "</div>"

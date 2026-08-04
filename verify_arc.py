@@ -85,11 +85,8 @@ def dup_rate(rows, **kw):
 def cold_open_correct(**kw):
     """Is the current Steel chart ranked above every stale one?"""
     r = load("cold_open")[0]
-    ranked = [c for c in _hits(r["query"], **kw)]
-    steel = [(i, c["doc_id"]) for i, c in enumerate(ranked) if c["name"] == "steel"]
-    if not steel:
-        return False
-    top_steel = steel[0][1]
+    top_steel = next((c["doc_id"] for c in _hits(r["query"], **kw) if c["name"] == "steel"),
+                     None)
     return top_steel == r["gold_doc_ids"][0]
 
 
@@ -115,9 +112,9 @@ def main():
     print("=" * 64)
     print("BASELINE (weak dense, duplicates present)")
     print(f"  fix1 duplicate-rate@{K} (fix1 queries): {dup_rate(fix1, mode='minilm'):.2f}")
-    print(f"  fix2 recall@{K} (semantic, MiniLM):       {recall_at_k(fix2, mode='minilm'):.2f}")
+    print(f"  fix2 recall@{K} (lookalikes, MiniLM):     {recall_at_k(fix2, mode='minilm'):.2f}")
     n3, m3 = ndcg_mrr(fix3, mode="minilm")
-    print(f"  fix3 NDCG@{K} / MRR (entity, MiniLM):      {n3:.2f} / {m3:.2f}")
+    print(f"  fix3 NDCG@{K} / MRR (paraphrases, MiniLM): {n3:.2f} / {m3:.2f}")
     print(f"  cold open correct (MiniLM):               {cold_open_correct(mode='minilm')}")
     if args.baseline_only:
         return
@@ -148,8 +145,8 @@ def main():
     print("COLD-OPEN CLOSE — is_current payload filter")
     try:
         client.create_payload_index(config.COLLECTION, "is_current", models.PayloadSchemaType.BOOL)
-    except Exception:
-        pass
+    except Exception as e:  # already indexed is fine; anything else must be visible
+        print(f"  (create_payload_index: {e})")
     print(f"  cold open correct: hybrid {cold_open_correct(mode='hybrid')}  ->  "
           f"hybrid+filter {cold_open_correct(mode='hybrid', current_only=True)}")
     print("\nDone. Run `uv run python snapshot.py restore` to revert to the baseline.")

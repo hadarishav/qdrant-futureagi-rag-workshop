@@ -1,7 +1,9 @@
 """Word-boundary chunker. Camera never opens this file.
 
-The broken baseline over-chunks with a tiny size so flavor text and type-chart docs
-fragment across several points — the fragmentation half of fix #1.
+The broken baseline over-chunks with a tiny size so flavor text fragments across several
+points. The fragmentation is planted and deliberately never fixed — dedup removes copies,
+not truncation — so truncated flavor answers read as broken data in the before-state.
+Type-chart docs are never chunked (the cold open depends on them staying whole).
 """
 
 from __future__ import annotations

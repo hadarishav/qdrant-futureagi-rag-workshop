@@ -1,8 +1,8 @@
 # Qdrant × Future AGI: Agentic RAG Workshop
 
-Live workshop demo for an agentic RAG system whose retrieval quality gets worse as the corpus grows. The flow: show the failure in the app, diagnose it in Future AGI, fix retrieval in the Qdrant vector search engine, and measure again.
+Live workshop demo for an agentic RAG system where retrieval gets worse as the corpus grows. The flow is direct: show the failure in the app, diagnose it in Future AGI, fix retrieval in the Qdrant vector search engine, then measure again.
 
-Corpus: all 1,025 Pokémon from [PokéAPI](https://pokeapi.co), with realistic re-crawl duplication and one stale type-chart document.
+Corpus: all 1,025 Pokémon from [PokéAPI](https://pokeapi.co), plus realistic re-crawl duplication and one stale type-chart document.
 
 - Run-of-show, expected numbers, and fallbacks: `RUNBOOK.md`
 - Design notes and measurement history: `CLAUDE.md`
@@ -28,7 +28,7 @@ Create a free cluster at [Qdrant Cloud](https://cloud.qdrant.io) (v1.18+) and ad
 
 ### Generator
 
-`GENERATOR_MODEL` is a `provider:model` string for LangChain's `init_chat_model`, so the agent runs on whichever API key you have. Anthropic is the default and needs nothing beyond `uv sync`. For Vertex:
+`GENERATOR_MODEL` is a `provider:model` string for LangChain's `init_chat_model`. The agent can run on whichever API key you have. Anthropic is the default and needs nothing beyond `uv sync`. For Vertex:
 
 ```bash
 uv sync --extra vertex
@@ -36,7 +36,7 @@ gcloud auth application-default login
 # .env: GENERATOR_MODEL=google_vertexai:gemini-2.5-flash
 ```
 
-Any small, strictly-grounded model works. Judged answer scores belong to the model that produced them, so re-run `run_golden.py` after switching providers rather than comparing across two.
+The webinar runs the Haiku default, and every committed run, score, and notebook claim belongs to it. Switching providers is supported for experiments, but it invalidates the narration: judged answer scores belong to the model that produced them, so re-run `run_golden.py` and re-score after switching instead of comparing across two models.
 
 ## Build Or Restore
 
@@ -53,7 +53,7 @@ After a rehearsal, notebook run, or destructive verification:
 uv run python snapshot.py restore
 ```
 
-`restore` uses the cluster snapshot created by `prep.py` when it can. If that is missing, it uses the newest local `data/{collection}-*.snapshot`. Use `snapshot.py download` to save cluster snapshots locally and `snapshot.py backup` to snapshot the current cluster state. Snapshot files are gitignored.
+`restore` uses the cluster snapshot created by `prep.py` when available. If that is missing, it uses the newest local `data/{collection}-*.snapshot`. Use `snapshot.py download` to save cluster snapshots locally. Use `snapshot.py backup` to snapshot the current cluster state. Snapshot files are gitignored.
 
 After restore, confirm the app starts from the broken baseline:
 
@@ -70,11 +70,11 @@ uv run streamlit run app.py
 
 Open `workshop.ipynb` in your IDE and select the `.venv` kernel.
 
-Use the app for audience-facing questions and the notebook to apply each fix. The app reads the retrieval switch on every question, so notebook changes show up on the next app request.
+Use the app for audience-facing questions. Use the notebook to apply each fix. The app reads the retrieval switch on every question, so notebook changes show up on the next app request.
 
 ## Future AGI Handoff
 
-Tracing is already wired in `agent.py`:
+Tracing is wired in `agent.py`:
 
 ```python
 trace_provider = register(project_type=ProjectType.OBSERVE, project_name="pokedex-rag")
@@ -86,10 +86,10 @@ With `FI_API_KEY` and `FI_SECRET_KEY` set, the app, notebook, and rehearsal scri
 To create a scored run, send the golden set through the traced agent:
 
 ```bash
-uv run python run_golden.py
+uv run python run_golden.py --stage iter1
 ```
 
-It uses the agent's current retrieval state. Run it once per stage (baseline, dedup, bge, hybrid, filter), then compare the runs in Experiments. It also writes `data/golden_run-{mode}.jsonl` with each answer and its `retrieved_context`: the exact text the model read, as one string, ready for `fi.evals.evaluate(context=...)`.
+It uses the agent's current retrieval state. Run it once per stage: `iter1` (baseline), `iter2` (dedup), `iter3` (bge), `iter4` (hybrid), `iter5` (filter). Each stage exports to its own project (`pokedex-webinar`, `pokedex-webinar-fix1-dedup`, …). That makes each before/after read one project switch on the dashboard. It also writes `data/golden_run-{mode}.jsonl` with each answer and its `retrieved_context`: the exact text the model read, as one string, ready for `fi.evals.evaluate(context=...)`.
 
 Shared eval dataset: `data/golden_dataset.jsonl`.
 
@@ -111,7 +111,7 @@ Recommended dashboard anchors:
 | Fix #3 hybrid + rerank | `NDCG@K`, `MRR`, `Recall@K` |
 | Handoffs | `context_relevance` + `chunk_utilization` + `groundedness` |
 
-Measured SDK behavior so far: `groundedness` can stay green during retrieval failures because a grounded refusal passes; `context_relevance` dips on dense misses but does not collapse; `chunk_utilization` measures how the answer uses retrieved context, not whether retrieval was duplicated.
+Measured SDK behavior so far: `groundedness` can stay green during retrieval failures because an answer grounded in the wrong document passes. `context_relevance` dips on dense misses but does not collapse. `chunk_utilization` measures how the answer uses retrieved context, not whether retrieval was duplicated.
 
 Open Future AGI integration items:
 
@@ -121,12 +121,14 @@ Open Future AGI integration items:
 
 ## Fixes
 
-The retrieval mode is controlled by `agent.set_retrieval(...)` and saved in `data/.retrieval_state.json`.
+`agent.set_retrieval(...)` controls retrieval mode and saves it in `data/.retrieval_state.json`.
 
-1. **Dedup**: delete duplicate points. Top-5 duplicate rate drops 0.67 → 0.00; `pokemon_webinar` shrinks 22.9k → 8.4k points.
-2. **Embedding migration**: add `bge-large` as a named vector, A/B against MiniLM, then commit. Recall on lookalike-species queries moves 0.64 → 1.00.
-3. **Hybrid + rerank**: dense + sparse prefetch, RRF fusion, and ColBERT rerank in one `query_points` call. Recall on hard paraphrase queries moves 0.78 → 0.89.
+1. **Dedup**: delete duplicate points; the collection drops to single copies.
+2. **Embedding migration**: add `bge-large` as a named vector, A/B against MiniLM on the golden set, then commit.
+3. **Hybrid + rerank**: dense + miniCOIL sparse prefetch, RRF fusion, and ColBERT rerank in one `query_points` call.
 4. **Freshness filter**: `is_current` removes the stale type-chart document that better ranking alone cannot beat.
+
+Expected numbers for every beat live in `RUNBOOK.md`; the committed run and score files under `data/` reproduce them.
 
 Local FastEmbed models: `all-MiniLM-L6-v2`, `BAAI/bge-large-en-v1.5`, `Qdrant/minicoil-v1`, `colbert-ir/colbertv2.0`.
 

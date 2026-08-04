@@ -104,7 +104,7 @@ def _stats_doc(pkmn: dict, intro_gen: int) -> dict:
     }
 
 
-def _render_type_chart(gen: int, tname: str, rel: dict) -> str:
+def _render_type_chart(tname: str, rel: dict) -> str:
     def names(key):
         return [x["name"].capitalize() for x in rel[key]]
     resists = names("half_damage_from")
@@ -136,7 +136,7 @@ def _type_chart_docs(type_json: dict) -> list[dict]:
             "generation": gen,
             "doc_type": "type_chart",
             "sprite_url": "",
-            "text": _render_type_chart(gen, tname, past["damage_relations"]),
+            "text": _render_type_chart(tname, past["damage_relations"]),
         })
     current_gen = max_past_gen + 1 if max_past_gen else 1
     docs.append({
@@ -145,7 +145,7 @@ def _type_chart_docs(type_json: dict) -> list[dict]:
         "generation": current_gen,
         "doc_type": "type_chart",
         "sprite_url": "",
-        "text": _render_type_chart(current_gen, tname, type_json["damage_relations"]),
+        "text": _render_type_chart(tname, type_json["damage_relations"]),
     })
     return docs
 

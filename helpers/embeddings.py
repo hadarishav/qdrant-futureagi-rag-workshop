@@ -22,9 +22,8 @@ from helpers import config
 # query_embed does NOT apply. Without it, queries embed like passages and retrieval
 # degrades badly. We prepend it ourselves and passage-embed the result.
 _QUERY_INSTRUCTION = {
+    # Every bge-v1.5 size uses this same instruction; add an entry if the model changes.
     "BAAI/bge-large-en-v1.5": "Represent this sentence for searching relevant passages: ",
-    "BAAI/bge-base-en-v1.5": "Represent this sentence for searching relevant passages: ",
-    "BAAI/bge-small-en-v1.5": "Represent this sentence for searching relevant passages: ",
 }
 
 

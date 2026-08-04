@@ -3,7 +3,7 @@
 Ships the day-one flaws the workshop fixes live:
   - weak embeddings   : one named dense vector from all-MiniLM-L6-v2 (384d)   -> fix #2
   - duplicates        : distractor docs re-ingested 1-8x (overlapping crawls)  -> fix #1
-  - fragmentation     : small chunk size splits flavor text across points      -> fix #1
+  - fragmentation     : small chunk size splits flavor text across points      -> planted, deliberately never fixed (dedup removes copies, not truncation)
   - dense-only        : no sparse, no reranker vectors                          -> fix #3
   - no payload index  : generation is not indexed for filtering                 -> cold-open close
 

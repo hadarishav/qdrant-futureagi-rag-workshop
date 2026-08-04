@@ -1,79 +1,96 @@
 # Runbook: 60 Minutes
 
-Surfaces: **App** (Streamlit), **NB** (`workshop.ipynb`), **FI** (Future AGI), **QUI** (Qdrant Cloud Web UI). Times are ceilings.
+Surfaces: **App** (Streamlit), **NB** (`workshop.ipynb`), **FI** (Future AGI dashboard), **QUI** (Qdrant Cloud Web UI). Times are ceilings. Every beat below says who drives, what to do, what to type, and what numbers must land.
+
+If running late: shorten beat 10's recap, compress fix #2 to flip → score → commit, skip the second Web UI look after dedup. Never cut the multi-hop trace or the cold-open close.
+
+## Before The Show
+
+1. Restore if needed: `uv run python snapshot.py restore`. Rebuild with `ingest.py` + `prep.py` only if the corpus or golden set changed.
+2. `cat data/.retrieval_state.json` → `{"mode": "minilm", "current_only": false}` (missing file = same default).
+3. `uv run python verify_arc.py --baseline-only` → all flaws red: fix1 dup-rate 0.67, fix2 recall 0.64, fix3 NDCG/MRR 0.22/0.21, cold open False.
+4. Collections: `pokemon_webinar` = 22,946 points, `pokemon_viz` = 240.
+5. Start the app, let models warm, ask one throwaway question, confirm the badge reads `minilm`, restart for clean history.
+6. Restart the notebook kernel, run only the setup cell. Keep the executed backup notebook open in a second tab.
+7. FI: logged in; the five stage projects bookmarked (`pokedex-webinar`, `…-fix1-dedup`, `…-fix2-bge`, `…-fix3-hybrid`, `…-fix4-filter`); Experiments view ready. Ad-hoc app/notebook traffic lands in `pokedex-rag`.
+8. QUI: `pokemon_viz` Visualize tab open with `{"limit": 1000}`.
+9. Screen: App + notebook on the shared display; FI ready to swap in; bookmarks hidden; 125% zoom; notifications off.
 
 ## Run Of Show
 
-| Time | Beat | Owner | Surface | Must land |
-|---|---|---|---|---|
-| 0:00-0:05 | Intro + one correct question | Dylan | App | Correct cited answer, retrieval panel visible |
-| 0:05-0:10 | Cold open: "Does Steel resist Ghost and Dark?" | Dylan | App | Wrong answer; stale `typechart-steel-gen5` fills the agent's top-5; current gen6 visible below the panel cutoff |
-| 0:10-0:14 | Trace + judge calibration | Rishav | FI | Cold-open trace on screen; custom judge marks it wrong |
-| 0:14-0:19 | Decay curve | Dylan | NB §1 | recall@5 falls 0.67 → 0.39 as the dex grows |
-| 0:19-0:28 | Fix #1: dedup | Dylan → Rishav | NB §2 → QUI → FI | duplicate rate 0.67 → 0.00; 22.9k → 8.4k points |
-| 0:28-0:35 | Fix #2: embedding migration | Dylan → Rishav | NB §3 → FI | MiniLM vs bge A/B: recall 0.64 → 1.00 |
-| 0:35-0:43 | Fix #3: hybrid + rerank | Dylan → Rishav | NB §4 → App → FI | recall 0.78 → 0.89; NDCG 0.61 → 0.77 |
-| 0:43-0:48 | Cold-open close: `is_current` filter | Dylan | NB §5 → App | corrected answer; metadata fixes staleness |
-| 0:48-0:51 | Multi-hop trace | Rishav | NB §6 → FI | two retriever spans from one compound question |
-| 0:51-0:57 | Experiments view | Rishav | FI | before/after scoreboard across the fixes |
-| 0:57-1:00 | Close + Q&A buffer | both | n/a | measure → locate layer → fix → re-measure |
+**1 · 0:00–0:05 · Intro — Dylan, App**
+- Action: one working question to show the agent and the retrieval panel.
+- Type: `Which Pokemon puts its prey to sleep and then eats their dreams?`
+- Expect: correct answer citing [drowzee]; panel shows chunks with sprites, generation badges, ranks.
 
-If running late: shorten the 0:51 recap, compress fix #2 to flip → score → commit, then skip the second Web UI look after dedup. Keep the multi-hop trace and cold-open close.
+**2 · 0:05–0:10 · Cold open — Dylan, App**
+- Action: ask the question that will run through the whole show. Point at the panel, not the answer: 8 copies of `typechart-steel-gen5` fill the agent's top-5; the current gen6 chart sits at rank 9, below the cutoff line.
+- Type: `Does the Steel type resist Ghost and Dark attacks?`
+- Expect: confident wrong answer — "Yes! [Steel] resists both…".
 
-## Expected Numbers
+**3 · 0:10–0:14 · Trace + judge calibration — Rishav, FI**
+- Action: open the cold-open trace in `pokedex-webinar`; show the root span (input/output/retrieved_context/expected_answer) and the answer-correctness judge.
+- Expect: every trace metric green (Steel row scores 1.00 across the board), judge red with readable reasoning. This is the "why trust the numbers" beat.
 
-Verified 2026-07-21 on the full-dex corpus. If a live number is wildly off, use the backup notebook output.
+**4 · 0:14–0:19 · Decay curve — Dylan, NB §1**
+- Action: show the pre-generated curve; narrate the baseline dashboard read.
+- Expect: recall@5 0.67 → 0.45 → 0.39 at Gen 1 (1,314 pts) / Gen 1–4 (8,351) / full dex (22,946). Baseline read: answer correctness 0.68 (12 of 37 fail), 2.0 searches per question (16 of 37 need 2+).
 
-| Check | Expected |
-|---|---|
-| Decay curve | recall@5 0.67 → 0.45 → 0.39; dup-rate@5 0.44 → 0.51 → 0.52 |
-| Corpus sizes | Gen 1: 1,314 pts; Gen 1-4: 8,351 pts; full: 22,946 pts |
-| Fix #1 | duplicate rate 0.67 → 0.00; `pokemon_webinar` 22,946 → 8,416; `pokemon_viz` 240 → 95 |
-| Fix #1 demo query (Gengar) | duplicate rate@5 0.80 → 0.00 (all five slots are `gengar-gen1-types` copies) |
-| Fix #2 | n=14; MiniLM recall@5 0.64 → bge 1.00 |
-| Fix #3 | n=18; recall 0.78 → 0.89; NDCG@5 0.61 → 0.77; MRR 0.55 → 0.73 |
-| Fix #3 attribution | pool at rank 20 holds the gold doc for 0.94 of queries; fusion-only top-5 drops to 0.72 (below pure dense 0.78); the ColBERT rerank delivers the win |
-| Fix #3 wobble | hybrid recall can print 0.89 or 0.94 (one gold doc flips rank 5↔7 on RRF ties); both are a clear win — don't restart the cell chasing the exact number |
-| Cold open | stale Gen 5 chart wins until the `is_current` filter; Gen 6 wins after. Baseline panel on the steel search: 8 stale copies, current gen6 at rank 9 below the cutoff |
-| Steel answer by stage | baseline: "Yes" (wrong) → dedup: hedges ("depends on the generation" — both charts now in top-5) → bge: "Yes" (wrong) → hybrid: hedges → filter: "No" (right). The judge fails the hedges by design; only the filter row goes green |
-| Searches per question | 2.00 → 1.59 → 1.19 → 1.14 → 1.16 across the five stages (16 → 9 → 4 → 3 → 3 questions need 2+ searches). The baseline agent papers over bad retrieval by re-searching; traces show the hidden cost |
-| Answer correctness by stage | 0.68 → 0.81 → 0.95 → 0.92 → 0.95 (fails 12 → 7 → 2 → 2 → 2). The 0.92/0.95 come from the judge-only pass (`data/judge-iter4/5.jsonl`, n=37 each); the canonical re-run fills the pending iter4/iter5 trace columns and re-confirms them |
+**5 · 0:19–0:28 · Fix #1 dedup — Dylan → Rishav, NB §2 → QUI → App → FI**
+- Action: run the dup-rate cell, the dedup cell, the dup-rate cell again; refresh QUI Visualize; ask the app; Rishav reads `…-fix1-dedup`.
+- Expect from the cells: Gengar dup-rate 80% → 0%; `pokemon_webinar` 22,946 → 8,416; `pokemon_viz` 240 → 95; QUI clusters visibly thin.
+- Type in the app: `Tell me the Pokedex entry for Gengar`
+- Expect in the app: before, five copies of one doc; after, five distinct documents and a richer answer.
+- Expect on FI: answer correctness 0.68 → 0.81; duplicates in top-5 36/37 → 2/37 queries; searches 2.00 → 1.59. Say the surprise out loud: chunk utilization went DOWN (0.65 → 0.61) — it never measured duplication. And the Steel question now HEDGES ("depends on the generation") — both charts reached the top-5. Hold it.
 
-App demo queries, with what actually changes on screen (verified 2026-07-21):
+**6 · 0:28–0:35 · Fix #2 embedding migration — Dylan → Rishav, NB §3 → App → FI**
+- Action: run the flip + A/B cell; ask the app; Rishav reads `…-fix2-bge`.
+- Expect from the cell: prints four named vectors live on one collection, then recall@5 MiniLM 0.64 → bge 1.00. Narrate: rollback would be the same one-line flip.
+- Type in the app: `the electric mouse Pokemon that stores electricity in the pouches on its cheeks`
+- Expect in the app: ANSWER FLIPS — Pichu (wrong, re-verified) → Pikachu.
+- Expect on FI: answer correctness 0.81 → 0.95; groundedness 1.00; searches 1.59 → 1.19; no-hallucination dips 0.95 → 0.92 on rows groundedness passes (clean retrieval exposes embellishment). Steel is back to confidently wrong.
+- Worth saying: the grounding prompt forbids guessing a name and searching to confirm it; even so the agent re-searches around rot — say "fewer retrieval loops", not milliseconds or dollars (we measured search counts, not latency or tokens).
 
-- Fix #1: `Tell me the Pokedex entry for Gengar` — before: top-5 is five copies of one doc; after: five distinct documents. Answer visibly richer.
-- Fix #2: `the electric mouse Pokemon that stores electricity in the pouches on its cheeks` — ANSWER FLIPS: before, MiniLM's top-5 is all lookalikes and the agent names the wrong one (Pichu; re-verified with Haiku 2026-08-03); after, it says Pikachu.
-- Fix #3: `A Pokemon that lives in dark caves and uses sound waves to navigate and hunt.` — no answer flip (several bats genuinely match); the tell is the panel filling with echolocation bats and the scored A/B.
-- Cold-open close: `Does the Steel type resist Ghost and Dark attacks?` — answer flip: wrong "yes" → correct "no".
-- Multi-hop: `What does Drowzee eat, and is that Pokemon weak to Bug-type attacks?`
+**7 · 0:35–0:43 · Fix #3 hybrid + rerank — Dylan → Rishav, NB §4 → App → FI**
+- Action: run the Marowak cell, then the flip + score cell; ask the app; Rishav reads `…-fix3-hybrid`.
+- Expect from the cells: Marowak absent from dense top-30 → hybrid rank 1; recall 0.78 → 0.89, NDCG@5 0.61 → 0.77, MRR 0.55 → 0.73. Wobble: hybrid recall can print 0.94 (one gold doc flips rank 5↔7 on RRF ties) — both are a win, don't re-run chasing a number.
+- Type in the app: `A Pokemon that lives in dark caves and uses sound waves to navigate and hunt.`
+- Expect in the app: no answer flip (several bats genuinely match); the tell is the panel filling with echolocation bats.
+- Expect on FI: answer correctness ~0.92 (barely moves — the agent was already rescuing these with rewrites; the win is rank + fewer searches, 1.19 → 1.14). Attribution talking point: the fused pool at rank 20 holds the gold doc for 0.94 of queries, fusion-only top-5 is 0.72 (below pure dense 0.78) — the ColBERT rerank delivers the win. Steel hedges again: both charts at ranks 1–2.
 
-Worth saying out loud at fix #2: the grounding prompt forbids the agent from guessing a name and searching to confirm it. Even so, the agent masks retrieval rot by *re-searching with new wordings* — at baseline it averages 2.0 searches per question and still gets many answers right. The answer stays right while retrieval decays; only traces show the cost. By the end the agent runs 42% fewer retrieval loops. Say "fewer retrieval loops", not milliseconds or dollars — we measured search counts, not wall-clock latency or tokens per stage.
+**8 · 0:43–0:48 · Cold-open close — Dylan, NB §5 → App**
+- Action: run the filter cell (index `is_current`, flip `current_only`), then the ask cell; repeat in the app.
+- Expect from the cells: steel docs go from `[gen5, gen6, …]` to `[gen6]` only; the agent answers "No".
+- Type in the app: `Does the Steel type resist Ghost and Dark attacks?`
+- Expect in the app: wrong "Yes" becomes correct "No"; badge reads `current-only`.
+- Expect on FI (`…-fix4-filter`): the judge that stayed red through four retrieval upgrades goes green ("commits to the same core claim…"); answer correctness lands at 0.95. Say it: four ranking upgrades never fixed this — currency lives in metadata.
 
-## Pre-Show Checklist
+**9 · 0:48–0:51 · Multi-hop trace — Rishav, NB §6 → FI**
+- Action: run the Drowzee cell; open its trace.
+- Type (the cell types it): `What does Drowzee eat, and is that Pokemon weak to Bug-type attacks?`
+- Expect: 2+ `search_pokedex` retriever spans under one root span. If it answers in one hop, use the bookmarked rehearsal trace — do not retry live.
 
-1. Restore if needed: `uv run python snapshot.py restore`. Rebuild with `ingest.py` + `prep.py` only if the corpus or golden set changed.
-2. Confirm `cat data/.retrieval_state.json` prints `{"mode": "minilm", "current_only": false}` (a missing file means the same default).
-3. Run `uv run python verify_arc.py --baseline-only`; expected flaws stay red.
-4. Confirm collections: `pokemon_webinar` = 22,946 points, `pokemon_viz` = 240 points.
-5. Start the app, let models warm, ask one throwaway question, confirm the badge reads `minilm`, then restart for clean history.
-6. Restart notebook kernel and run only the setup cell. Keep the executed backup notebook open.
-7. FI: logged in; the five stage projects (`pokedex-webinar`, `…-fix1-dedup`, `…-fix2-bge`, `…-fix3-hybrid`, `…-fix4-filter`) bookmarked; Experiments view ready. Ad-hoc app/notebook traffic lands in `pokedex-rag`. QUI: `pokemon_viz` Visualize tab ready with `{"limit": 1000}`.
-8. Screen: App + notebook on shared display; FI ready to swap in; bookmarks hidden; 125% zoom; notifications off.
+**10 · 0:51–0:57 · Experiments view — Rishav, FI**
+- Action: before/after across the five projects.
+- Expect: answer correctness 0.68 → 0.81 → 0.95 → 0.92 → 0.95; searches per question 2.00 → 1.59 → 1.19 → 1.14 → 1.16. (The 0.92/0.95 are from the judge-only pass, n=37 each, `data/judge-iter4/5.jsonl`; the canonical re-run fills the pending iter4/iter5 trace columns.)
+
+**11 · 0:57–1:00 · Close + Q&A — both**
+- Action: one line, then questions: measure → locate the failing layer → fix that layer → re-run the same queries → verify the number moved.
 
 ## Fallbacks
 
 - Notebook cell fails: switch to the executed backup tab and narrate from output.
 - Cold open answers correctly: show that stale retrieval still won; call it a generator lucky break and continue.
-- Qdrant Cloud or Anthropic hiccup: use the backup notebook numbers and the three prepared screenshots: wrong cold open, duplicate-crowded panel, corrected answer.
+- Qdrant Cloud or Anthropic hiccup: narrate from the backup notebook and the fallback deck in `images/`.
 - FI score behaves oddly: Rishav uses the notebook's local gold-label number and reconciles later.
+- FI dashboard cannot score at all: narrate every read from the notebook's §7 recap table (transcribed from committed score files) and say that's what you're doing.
 - Multi-hop collapses to one retrieval: use the bookmarked rehearsal trace; do not retry live.
 
 ## Rehearsal Gates
 
-- Run `verify_arc.py` before the dry run. It is destructive; restore afterward.
-- Save the successful executed notebook as the backup.
+- Run `verify_arc.py` (full, destructive) before the dry run; `snapshot.py restore` afterward.
+- Save the successful executed notebook as the backup tab.
 - Bookmark a rehearsal trace where the Drowzee question produces two-plus retriever spans.
-- Check `pokemon_viz` in Qdrant Cloud: duplicate clusters should be visible before dedup and thinner after.
-- Confirm Future AGI dashboard reads with Rishav. SDK measurements so far: `groundedness` can stay green through retrieval failures, `context_relevance` dips but does not collapse, and `chunk_utilization` measures answer use of context rather than duplication.
-- Recapture the notebook's seven referenced screenshots on the current FI account (the committed ones show the old account's runs, and two beats changed): `iter1-baseline-traces` = baseline traces with multi-hop searches and the wrong Steel answer (no refusals — Haiku answers everything); `iter2-steel-trace-wrong` = the post-dedup Steel HEDGE trace, grounded in both charts; `iter2-steel-row-all-green` = that trace's eval row, trace metrics passing (attribution may trip on the citation) with the judge red; `iter2-cheekpouch-lookalikes` = the Pichu answer with no Pikachu doc in context; `iter3-cheekpouch-pikachu-first`; `iter4-steel-judge-red` / `iter5-steel-judge-green` = the answer-correctness judge rows. `iter4-multihop-trace-tree` = the Drowzee multi-hop trace. `iter3-spikyball-tool-span`, `iter4-cheekpouch-stitched-answer`, and `iter4-cheekpouch-hallucination-flag` are no longer referenced — delete them.
-- Capture a before/after pair of the `pokemon_viz` point cloud into `images/` as the fallback for the Visualize beat — it is one of two purely visual moments and currently has no backup.
+- Check `pokemon_viz` in QUI: duplicate clusters visible before dedup, thinner after.
+- Confirm dashboard reads with Rishav: does the platform score traces while the standalone-eval endpoint is down, and can Experiments compare across the five projects?
+- Recapture the fallback deck in `images/` on the current FI account (committed images show the old account): baseline multi-hop traces with the wrong Steel answer; the post-dedup Steel hedge trace and its eval row (trace metrics passing, judge red); cheek-pouch lookalikes and its Pikachu-first counterpart; the judge red/green rows; the Drowzee multi-hop tree. Plus a `pokemon_viz` point-cloud before/after pair for the Visualize fallback.

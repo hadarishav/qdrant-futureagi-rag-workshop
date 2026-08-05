@@ -14,7 +14,7 @@ If running late: shorten beat 10's recap, compress fix #2 to flip → score → 
 4. Collections: `pokemon_webinar` = 22,566 points, `pokemon_viz` = 251 (older cache prints 22,946 / 240 — what must hold is the ~2.7× collapse at dedup).
 5. Start the app, let models warm, ask one throwaway question, confirm the badge reads `minilm`, restart for clean history.
 6. Restart the notebook kernel, run only the setup cell. Keep the executed backup notebook open in a second tab.
-7. FI: logged in; the five stage projects bookmarked (`pokedex-webinar`, `…-fix1-dedup`, `…-fix2-bge`, `…-fix3-hybrid`, `…-fix4-filter`); Experiments view ready. Ad-hoc app/notebook traffic lands in `pokedex-rag`.
+7. FI: logged in; the five stage projects bookmarked (`pokedex-webinar`, `…-fix1-dedup`, `…-fix2-bge`, `…-fix3-hybrid`, `…-fix4-filter`) plus **`pokedex-webinar-live`** — every live app/notebook question lands there (`FI_PROJECT_NAME` in `.env`); the five scored projects stay frozen (only `run_golden.py --stage` writes to them, and it is not run live — the golden cells in the notebook are commented out with "pre-run before the session"). Experiments view ready.
 8. QUI: `pokemon_viz` Visualize tab open with `{"limit": 1000}`.
 9. Screen: App + notebook on the shared display; FI ready to swap in; bookmarks hidden; 125% zoom; notifications off.
 
